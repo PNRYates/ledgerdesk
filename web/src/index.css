@@ -1,0 +1,184 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+:root {
+  color-scheme: light;
+  --bg: #f6f6f4;
+  --surface: #ffffff;
+  --surface-2: #f1f1ef;
+  --ink: #191919;
+  --ink-2: #666666;
+  --ink-3: #8a8a8a;
+  --line: #e7e7e7;
+  --axis: #c2c2c2;
+  --ring: rgba(11, 11, 11, 0.1);
+  --s1: #257de0;
+  --s2: #f47230;
+  --s1-wash: rgba(37, 125, 224, 0.1);
+  --good: #006c10;
+  --bad: #c62f30;
+  --warn-bg: #fff4d6;
+  --warn-ink: #6b4b00;
+  --accent: #257de0;
+  --hover: rgba(11, 11, 11, 0.04);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) {
+    color-scheme: dark;
+    --bg: #0f0f0f;
+    --surface: #191919;
+    --surface-2: #222222;
+    --ink: #efefef;
+    --ink-2: #9c9c9c;
+    --ink-3: #777777;
+    --line: #303030;
+    --axis: #474747;
+    --ring: rgba(255, 255, 255, 0.1);
+    --s1: #338ced;
+    --s2: #e76624;
+    --s1-wash: rgba(51, 140, 237, 0.12);
+    --good: #53c556;
+    --bad: #eb6263;
+    --warn-bg: #3a2f10;
+    --warn-ink: #f3d27a;
+    --accent: #338ced;
+    --hover: rgba(255, 255, 255, 0.05);
+  }
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0f0f0f;
+  --surface: #191919;
+  --surface-2: #222222;
+  --ink: #efefef;
+  --ink-2: #9c9c9c;
+  --ink-3: #777777;
+  --line: #303030;
+  --axis: #474747;
+  --ring: rgba(255, 255, 255, 0.1);
+  --s1: #338ced;
+  --s2: #e76624;
+  --s1-wash: rgba(51, 140, 237, 0.12);
+  --good: #53c556;
+  --bad: #eb6263;
+  --warn-bg: #3a2f10;
+  --warn-ink: #f3d27a;
+  --accent: #338ced;
+  --hover: rgba(255, 255, 255, 0.05);
+}
+
+@theme inline {
+  --font-sans: system-ui, -apple-system, "Segoe UI", sans-serif;
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-ink-3: var(--ink-3);
+  --color-line: var(--line);
+  --color-axis: var(--axis);
+  --color-ringc: var(--ring);
+  --color-s1: var(--s1);
+  --color-s2: var(--s2);
+  --color-good: var(--good);
+  --color-bad: var(--bad);
+  --color-accent: var(--accent);
+  --color-hov: var(--hover);
+  --color-warn-bg: var(--warn-bg);
+  --color-warn-ink: var(--warn-ink);
+}
+
+html,
+body {
+  background: var(--bg);
+  color: var(--ink);
+  -webkit-font-smoothing: antialiased;
+}
+
+@layer components {
+.num {
+  font-variant-numeric: tabular-nums;
+}
+
+.card {
+  background: var(--surface);
+  border-radius: 14px;
+  box-shadow: 0 0 0 1px var(--ring);
+}
+
+.input {
+  background: var(--surface);
+  border-radius: 8px;
+  box-shadow: 0 0 0 1px var(--ring);
+  padding: 0.45rem 0.65rem;
+  font-size: 0.875rem;
+  outline: none;
+  width: 100%;
+}
+.input:focus {
+  box-shadow: 0 0 0 2px var(--accent);
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  border-radius: 8px;
+  padding: 0.45rem 0.8rem;
+  font-size: 0.875rem;
+  font-weight: 500;
+  box-shadow: 0 0 0 1px var(--ring);
+  background: var(--surface);
+  white-space: nowrap;
+}
+.btn:hover {
+  background: var(--surface-2);
+}
+.btn-primary {
+  background: var(--ink);
+  color: var(--surface);
+  box-shadow: none;
+}
+.btn-primary:hover {
+  background: var(--ink);
+  opacity: 0.88;
+}
+.btn-danger {
+  color: var(--bad);
+}
+.btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.seg {
+  display: inline-flex;
+  background: var(--surface-2);
+  border-radius: 8px;
+  padding: 2px;
+  gap: 2px;
+}
+.seg button {
+  padding: 0.25rem 0.6rem;
+  font-size: 0.8rem;
+  border-radius: 6px;
+  color: var(--ink-2);
+}
+.seg button[aria-pressed="true"] {
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 0 0 1px var(--ring);
+}
+
+}
+
+@media (forced-colors: active) {
+  .card,
+  .btn,
+  .input {
+    border: 1px solid CanvasText;
+  }
+}

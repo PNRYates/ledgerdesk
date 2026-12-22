@@ -1,0 +1,177 @@
+// Run node tests/editor-retries.cjs --conflicts after building web. Add --baseline
+// to reproduce the data loss with the old application and this test harness.
+const assert = require('node:assert/strict')
+
+module.exports = async ({ page, origin, send, snapshot, writes, baseline, loseReply }) => {
+  await send({ payer: true })
+  const phone = await page.context().newPage()
+  phone.setDefaultTimeout(5000)
+  await phone.setViewportSize({ width: 390, height: 844 })
+  const dialog = p => p.getByRole('dialog')
+  const button = (p, name) => dialog(p).getByRole('button', { name, exact: true })
+  const amount = p => dialog(p).getByPlaceholder('0.00', { exact: true })
+  const notes = p => dialog(p).getByRole('textbox', { name: 'Notes' })
+  const open = async (p, name = 'Synthetic single') => {
+    await p.goto(origin + '/accounts/bank')
+    if (name === 'Synthetic basket') await p.locator('td[title="IMPORT-mixed"]').click()
+    else await p.getByText(name, { exact: true }).filter({ visible: true }).click()
+    await button(p, 'Duplicate').waitFor()
+  }
+  const close = p => dialog(p).waitFor({ state: 'detached' })
+  const save = async p => {
+    await button(p, 'Save').click()
+    await close(p)
+    assert.equal(writes.at(-1).status, 200)
+  }
+  const confirm = async p => {
+    await button(p, 'Delete').click()
+    await button(p, 'Yes, delete').click()
+  }
+  const blocked = async (p, before, method) => {
+    await button(p, 'Review latest').waitFor()
+    assert.equal(writes.at(-1).method, method)
+    assert.equal(writes.at(-1).status, 412)
+    assert.equal(await button(p, 'Save').isDisabled(), true)
+    assert.equal(await button(p, 'Delete').count(), 0)
+    const count = writes.length
+    await p.keyboard.press('Control+Enter')
+    await p.evaluate(() => fetch('/api/status').then(r => r.json()))
+    assert.equal(writes.length, count)
+    assert.deepEqual(await snapshot(), before)
+    assert.ok(await button(p, 'Review latest').evaluate(el => {
+      const r = el.getBoundingClientRect()
+      return r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight
+    }))
+  }
+  const split = (book, id) => book.splits.find(s => s[0] === id)
+  try {
+    await open(phone)
+    await notes(phone).fill('Unsaved phone note')
+    await open(page)
+    await amount(page).fill('12.34')
+    await notes(page).fill('Desktop note')
+    await save(page)
+    const changed = await snapshot()
+    assert.equal(split(changed, 'simple0')[7], -1234)
+    await button(phone, 'Save').click()
+    if (baseline) {
+      await close(phone)
+      assert.equal(split(await snapshot(), 'simple0')[7], -400)
+      assert.equal(writes.at(-1).result.notes, 'Unsaved phone note')
+      console.log('Reproduced: stale phone PUT returned 200, replaced desktop note and reverted $12.34 to $4.00')
+    } else {
+      await blocked(phone, changed, 'PUT')
+      assert.equal(await amount(phone).inputValue(), '4.00')
+      assert.equal(await notes(phone).inputValue(), 'Unsaved phone note')
+      assert.equal(writes.at(-1).match, writes.at(-2).match)
+      assert.notEqual(writes.at(-1).body.editKey, writes.at(-2).body.editKey)
+      const register = await phone.evaluate(() => fetch('/api/register/bank').then(r => r.json()))
+      assert.equal(register.rows.find(r => r.tx === 'simple').amount, -12.34)
+      await button(phone, 'Review latest').click()
+      await button(phone, 'Delete').waitFor()
+      assert.equal(await amount(phone).inputValue(), '12.34')
+      assert.equal(await notes(phone).inputValue(), 'Desktop note')
+      await dialog(phone).getByText(/Unsaved phone note/).waitFor()
+      assert.deepEqual(await snapshot(), changed)
+      await notes(phone).fill('Desktop note + phone note')
+      await save(phone)
+      assert.notEqual(writes.at(-1).match, writes.at(-2).match)
+      assert.notEqual(writes.at(-1).body.editKey, writes.at(-2).body.editKey)
+      assert.equal(writes.at(-1).result.amount, 12.34)
+      assert.equal(writes.at(-1).result.notes, 'Desktop note + phone note')
+      console.log('PASS: two editors, stale phone PUT blocked, draft kept, explicit review and manual save kept new total')
+    }
+
+    await open(page, 'Synthetic basket')
+    const debit = dialog(page).getByPlaceholder('Debit', { exact: true })
+    await debit.nth(3).fill('5.00')
+    await debit.nth(2).fill('3.00')
+    await send({ settle: true })
+    const settled = await snapshot()
+    assert.deepEqual(split(settled, 'mixed3').slice(5, 7), ['y', '2025-05-01'])
+    await button(page, 'Save').click()
+    if (baseline) {
+      await close(page)
+      assert.deepEqual(split(await snapshot(), 'mixed3').slice(5, 7), ['n', null])
+      console.log('Reproduced: direct reconciliation lost on stale amount edit (y, 2025-05-01 → n, null)')
+    } else {
+      await blocked(page, settled, 'PUT')
+      assert.equal(await debit.nth(3).inputValue(), '5.00')
+      await button(page, 'Cancel').click()
+      console.log('PASS: direct external SQLite reconciliation protected, split draft and all book rows retained')
+    }
+
+    await open(phone)
+    await notes(phone).fill('Keep this draft')
+    await button(phone, 'Delete').click()
+    await open(page)
+    await button(page, 'Reimbursable').click()
+    await save(page)
+    const moved = await snapshot()
+    assert.equal(split(moved, 'simple1')[2], 'owed')
+    await button(phone, 'Yes, delete').click()
+    if (baseline) {
+      await close(phone)
+      assert.ok(!split(await snapshot(), 'simple1'))
+      console.log('Reproduced: stale DELETE returned 200 and removed the other editor’s reimbursement')
+      return
+    }
+    await blocked(phone, moved, 'DELETE')
+    assert.equal(await notes(phone).inputValue(), 'Keep this draft')
+    await button(phone, 'Cancel').click()
+    console.log('PASS: stale confirmed DELETE rejected after payer change; data, metadata and phone draft intact')
+
+    await open(page)
+    await notes(page).fill('Lost PUT reply')
+    loseReply()
+    await button(page, 'Save').click()
+    await dialog(page).getByText(/Failed to fetch/).waitFor()
+    const saved = await snapshot()
+    await save(page)
+    assert.deepEqual(await snapshot(), saved)
+    assert.deepEqual(writes.at(-1).body, writes.at(-2).body)
+    assert.equal(writes.at(-1).match, writes.at(-2).match)
+    console.log('PASS: lost PUT reply retried without changing any committed row')
+
+    await open(phone)
+    await notes(phone).fill('Unconfirmed save')
+    loseReply()
+    await button(phone, 'Save').click()
+    await dialog(phone).getByText(/Failed to fetch/).waitFor()
+    await open(page)
+    assert.equal(await notes(page).inputValue(), 'Unconfirmed save')
+    await notes(page).fill('Newer desktop edit')
+    await save(page)
+    const newer = await snapshot()
+    await button(phone, 'Save').click()
+    await blocked(phone, newer, 'PUT')
+    assert.equal(await notes(phone).inputValue(), 'Unconfirmed save')
+    await button(phone, 'Cancel').click()
+    console.log('PASS: lost PUT reply followed by a newer commit requires review, never overwrites')
+
+    await open(phone)
+    await notes(phone).fill('Still here')
+    await open(page)
+    loseReply()
+    await confirm(page)
+    await dialog(page).getByText(/Failed to fetch/).waitFor()
+    const deleted = await snapshot()
+    await button(page, 'Yes, delete').click()
+    await blocked(page, deleted, 'DELETE')
+    await button(page, 'Cancel').click()
+    console.log('PASS: lost DELETE reply retry finds no transaction, no second write')
+    assert.ok(!split(deleted, 'simple1'))
+    await button(phone, 'Save').click()
+    await blocked(phone, deleted, 'PUT')
+    const missing = phone.waitForResponse(r => r.url().endsWith('/api/transactions/simple') && r.status() === 404)
+    await button(phone, 'Review latest').click()
+    await missing
+    await dialog(phone).getByText(/no longer exists.*copy any changes/i).waitFor()
+    assert.equal(await button(phone, 'Review latest').count(), 0)
+    assert.equal(await notes(phone).inputValue(), 'Still here')
+    assert.deepEqual(await snapshot(), deleted)
+    console.log('PASS: valid delete; stale edit of removed posting kept for reference, no resurrection')
+  } finally {
+    await phone.close()
+  }
+}

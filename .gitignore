@@ -1,0 +1,9 @@
+.venv/
+__pycache__/
+*.sqlite*
+*.gnucash*
+*.jsonl
+.env*
+node_modules/
+dist/
+*.tsbuildinfo
